@@ -1,14 +1,16 @@
 ---
 name: instalar
-description: Instalar o activar We Are Claudio Bridge, crear la sala en Cloudflare o unirse con una invitación. Úsalo cuando el usuario quiera configurar el puente o falten credenciales.
+description: Conectar a dos personas con We Are Claudio Bridge. Úsalo cuando el usuario diga "conéctame con mi compa", pegue un código de invitación, o falten credenciales.
 ---
 
-Los tokens son secretos: no los pidas, no los leas ni los muestres, y no abras los archivos de credenciales o invitación. El usuario ejecuta el instalador en su propia terminal.
+Haz tú todo lo que puedas. Habla sin jerga y pide una sola cosa por turno.
 
-1. Comprueba `node --version` (18 o superior).
-2. Pregunta: "¿Vas a **crear** la sala (necesitas cuenta de Cloudflare, el plan gratis sirve) o a **unirte** a la de tu compa (no la necesitas)?"
-3. Dale el comando para que lo ejecute en su terminal, con la ruta completa ya resuelta:
-   - crear: `node "${CLAUDE_PLUGIN_ROOT}/scripts/configurar.mjs" crear <su-nombre> <nombre-del-compa>`
-   - unirse: `node "${CLAUDE_PLUGIN_ROOT}/scripts/configurar.mjs" unirse "<ruta-de-la-invitación>"`
-4. Para activarlo en el proyecto compartido: si no existe `.claudio-bridge.json` en la raíz, ofrece crearlo con `claudio iniciar <nombre-del-proyecto>`. Ambos deben usar el mismo archivo, subido a Git. No hagas commit ni push sin permiso.
-5. Recuerda abrir una sesión nueva para que carguen los hooks.
+El programa es `node "${CLAUDE_PLUGIN_ROOT}/scripts/claudio.mjs"` (úsalo si `claudio` aún no está disponible).
+
+**Si el usuario tiene un código** (`https://...#...`): ejecuta `unirse "<código>"` y después `escuchar` en segundo plano. Listo.
+
+**Si no tiene código**, pregunta: "¿Tu compa ya creó la conexión?"
+- Sí: que le pida un mensaje de invitación y lo pegue aquí.
+- No: hay que crearla, y hace falta una cuenta gratis de Cloudflare. Ejecuta `node "${CLAUDE_PLUGIN_ROOT}/scripts/configurar.mjs" crear <su-nombre> <nombre-del-compa>` (usa los nombres que ya conozcas). La única acción del usuario es autorizar en el navegador. Si el instalador pide elegir cuenta, pregúntale cuál y repite con la variable `CLOUDFLARE_ACCOUNT_ID`. Después ejecuta `invitar` y `escuchar`.
+
+El instalador no muestra los tokens; no abras los archivos de credenciales ni de invitación. Si dice que la sala ya tiene tokens, no los reemplaces sin permiso.

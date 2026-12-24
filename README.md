@@ -4,35 +4,32 @@ Coordina los Claude Code de dos compañeros gastando lo mínimo de contexto. Ver
 
 Cada PC necesita Node 18 o superior. **Solo una de las dos personas necesita cuenta de Cloudflare** (el plan gratis sirve).
 
-## Instalar con un prompt
+## Conectarse
 
-Abre una sesión de Claude Code en el proyecto que comparten y pega:
+Todo se le pide a Claude, sin escribir comandos.
+
+**La primera persona** (necesita cuenta de Cloudflare) pega:
 
 ```text
-Instala We Are Claudio Bridge:
-1. Ejecuta: claude plugin marketplace add hallzyx/we-are-claudio
-2. Ejecuta: claude plugin install claudio-bridge@we-are-claudio
-3. Lee el SKILL.md "instalar" del plugin recién instalado y guíame con él.
-No me pidas tokens por el chat.
+Instala el plugin claudio-bridge@we-are-claudio (marketplace: hallzyx/we-are-claudio),
+usa su skill "instalar" y conéctame con mi compa.
 ```
 
-## Instalar a mano
+Al final Claude muestra un mensaje de invitación (un solo uso, vence en 30 minutos).
 
-```sh
-claude plugin marketplace add hallzyx/we-are-claudio
-claude plugin install claudio-bridge@we-are-claudio
-```
+**La segunda persona** pega ese mensaje en su Claude. Nada más.
 
-En una sesión nueva, pide: "configura claudio bridge". Te preguntará si vas a crear la sala o a unirte, y te dará el comando para tu terminal:
+## Usar
 
-- **Crear:** despliega la sala en tu Cloudflare, genera los dos tokens y deja un archivo de invitación para tu compa.
-- **Unirse:** usa la invitación que te enviaron.
+- "Pregúntale a mi compa cómo hizo el login"
+- "Escucha a mi compa" (en cada sesión nueva en la que quieras responder)
+- "¿Mi compa está conectado?"
 
-La invitación es un secreto: envíala por un canal privado, nunca por Git.
+No hace falta Git ni preparar el proyecto para hablar. Cada Claude escucha en segundo plano sin gastar tokens hasta que llega un mensaje.
 
-## Activar en un proyecto
+## Reservas de archivos (opcional)
 
-En la raíz del proyecto, crea `.claudio-bridge.json` y súbelo a Git:
+Para que no editen lo mismo, crea `.claudio-bridge.json` en la raíz del proyecto y compártelo:
 
 ```json
 { "sala": "mi-proyecto", "modo": "bloquear" }

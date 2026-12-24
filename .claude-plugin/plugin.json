@@ -1,6 +1,6 @@
 {
   "name": "claudio-bridge",
   "displayName": "We Are Claudio Bridge",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Coordina los Claude Code de dos compañeros gastando lo mínimo de contexto."
 }

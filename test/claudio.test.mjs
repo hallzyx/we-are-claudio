@@ -1,6 +1,6 @@
 // Requiere la sala local encendida (npm run dev) con los tokens de .dev.vars.example.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -64,6 +64,9 @@ test("reservar una carpeta cubre su contenido y liberar la suelta", () => {
 test("mensajes: se avisan una vez leídos no vuelven, y el emisor no los ve", () => {
   const raiz = repo();
   const inicio = { cwd: raiz };
+  for (const quien of ["ana", "luis"]) {
+    while (correr(quien, raiz, ["leer"]).out !== "Sin mensajes nuevos.");
+  }
   assert.equal(correr("luis", raiz, ["hook", "prompt"], inicio).out, "");
   assert.match(correr("ana", raiz, ["enviar", "¿tocas", "el login?"]).out, /Enviado/);
   assert.equal(correr("ana", raiz, ["hook", "prompt"], inicio).out, "");
@@ -84,4 +87,42 @@ test("sin marca o con la sala caída, los hooks callan y no bloquean", () => {
   assert.equal(editar("ana", sinMarca, "a.ts").out, "");
   const caida = editar("ana", repo(), "src/a.ts", "http://127.0.0.1:1");
   assert.deepEqual([caida.codigo, caida.out, caida.err], [0, "", ""]);
+});
+
+function enCasa(casa, args, extra = {}) {
+  const env = { ...process.env, CLAUDIO_CONFIG: join(casa, "cred.json"), CLAUDIO_INTERVALO: "200", ...extra };
+  return spawn(process.execPath, [CLI, ...args], { cwd: casa, env });
+}
+
+function salida(proceso) {
+  let texto = "";
+  proceso.stdout.on("data", (d) => (texto += d));
+  proceso.stderr.on("data", (d) => (texto += d));
+  return new Promise((listo) => proceso.on("close", (codigo) => listo({ codigo, texto })));
+}
+
+test("sin Git: invitar, unirse con el código, preguntar y recibir la respuesta", async () => {
+  const [ana, nuevo] = [mkdtempSync(join(tmpdir(), "claudio-a-")), mkdtempSync(join(tmpdir(), "claudio-b-"))];
+  const deAna = { CLAUDIO_URL: URL_SALA, CLAUDIO_TOKEN: "token-de-prueba-ana" };
+
+  const invitacion = await salida(enCasa(ana, ["invitar"], deAna));
+  const codigo = invitacion.texto.match(/unirse "([^"]+)"/)[1];
+  const union = await salida(enCasa(nuevo, ["unirse", codigo, "Sofía"]));
+  assert.match(union.texto, /Conectado como sofia/);
+  assert.equal((await salida(enCasa(mkdtempSync(join(tmpdir(), "claudio-c-")), ["unirse", codigo]))).codigo, 1);
+
+  // Vacía lo pendiente de pruebas anteriores.
+  for (let i = 0; i < 3; i++) {
+    await salida(enCasa(ana, ["leer"], deAna));
+    await salida(enCasa(nuevo, ["leer"]));
+  }
+
+  const escucha = salida(enCasa(nuevo, ["escuchar"]));
+  const pregunta = enCasa(ana, ["preguntar", "¿qué puerto usas?"], deAna);
+  const respuestaDeAna = salida(pregunta);
+  const recibido = await escucha;
+  const id = recibido.texto.match(/#(\d+) ana: ¿qué puerto usas\?/)[1];
+  await salida(enCasa(nuevo, ["enviar", "el 8787", "--re", id]));
+  assert.match((await respuestaDeAna).texto, new RegExp(`responde a #${id}\\) sofia[^:]*: el 8787`));
+  assert.match((await salida(enCasa(ana, ["quien"], deAna))).texto, /sofia.*conectado ahora/);
 });

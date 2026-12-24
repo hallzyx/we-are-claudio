@@ -10,6 +10,7 @@ const HORA = 60 * 60 * 1000;
 const TTL_RESERVA = 2 * HORA;
 const TTL_MENSAJE = 24 * HORA;
 const MAX_CUERPO = 8_000;
+const TTL_INVITACION = HORA / 2;
 
 type Reserva = { ruta: string; usuario: string; tarea: string; expira: number };
 type Mensaje = { id: number; de: string; texto: string; re: number | null; creado: number };
@@ -62,6 +63,9 @@ export class Sala extends DurableObject<Env> {
         repo TEXT, usuario TEXT, ultimo INTEGER,
         PRIMARY KEY (repo, usuario)
       );
+      CREATE TABLE IF NOT EXISTS miembros (hash TEXT PRIMARY KEY, usuario TEXT UNIQUE);
+      CREATE TABLE IF NOT EXISTS invitaciones (hash TEXT PRIMARY KEY, expira INTEGER);
+      CREATE TABLE IF NOT EXISTS vistos (usuario TEXT PRIMARY KEY, ultimo INTEGER);
     `);
   }
 
@@ -96,10 +100,43 @@ export class Sala extends DurableObject<Env> {
       .toArray();
   }
 
+  miembro(hash: string): string | null {
+    const [fila] = this.sql.exec<{ usuario: string }>("SELECT usuario FROM miembros WHERE hash = ?", hash).toArray();
+    return fila?.usuario ?? null;
+  }
+
+  /** Canjea un código de un solo uso por el token cuyo hash se entrega. */
+  canjear(codigo: string, nombre: string, hashToken: string, ocupados: string[]): string | null {
+    this.sql.exec("DELETE FROM invitaciones WHERE expira < ?", Date.now());
+    if (!this.sql.exec("DELETE FROM invitaciones WHERE hash = ? RETURNING hash", codigo).toArray().length) return null;
+    const usados = new Set([
+      ...ocupados,
+      ...this.sql.exec<{ usuario: string }>("SELECT usuario FROM miembros").toArray().map((f) => f.usuario),
+    ]);
+    let usuario = nombre;
+    for (let i = 2; usados.has(usuario); i++) usuario = `${nombre}-${i}`;
+    this.sql.exec("INSERT INTO miembros (hash, usuario) VALUES (?, ?)", hashToken, usuario);
+    return usuario;
+  }
+
+  invitar(hashCodigo: string) {
+    this.sql.exec("INSERT INTO invitaciones (hash, expira) VALUES (?, ?)", hashCodigo, Date.now() + TTL_INVITACION);
+  }
+
+  /** Anota la actividad como mucho cada 30 s, para no gastar escrituras. */
+  private presente(usuario: string, ahora: number) {
+    this.sql.exec(
+      `INSERT INTO vistos (usuario, ultimo) VALUES (?, ?)
+       ON CONFLICT (usuario) DO UPDATE SET ultimo = excluded.ultimo WHERE excluded.ultimo - ultimo > 30000`,
+      usuario, ahora,
+    );
+  }
+
   atender(usuario: string, accion: string, cuerpo: Cuerpo): object {
     const ahora = Date.now();
     const repo = texto(cuerpo.repo, "repo", 100);
     this.limpiar(ahora);
+    this.presente(usuario, ahora);
 
     const ajenas = () => this.reservas(repo).filter((r) => r.usuario !== usuario);
 
@@ -176,6 +213,9 @@ export class Sala extends DurableObject<Env> {
           yo: usuario,
           reservas: this.reservas(repo),
           sinLeer: this.pendientes(repo, usuario).length,
+          gente: this.sql
+            .exec<{ usuario: string; ultimo: number }>("SELECT usuario, ultimo FROM vistos WHERE usuario != ?", usuario)
+            .toArray(),
         };
       default:
         throw new Invalido(`acción desconocida: ${accion}`);
@@ -197,26 +237,33 @@ async function resumen(valor: string): Promise<ArrayBuffer> {
   return crypto.subtle.digest("SHA-256", new TextEncoder().encode(valor));
 }
 
-async function identificar(peticion: Request, tokens: string): Promise<string | null> {
+const hex = (datos: ArrayBuffer | Uint8Array) =>
+  [...new Uint8Array(datos)].map((b) => b.toString(16).padStart(2, "0")).join("");
+const huella = async (valor: string) => hex(await resumen(valor));
+const azar = (bytes: number) => hex(crypto.getRandomValues(new Uint8Array(bytes)));
+
+/** Personas definidas en el secreto TOKENS (quien creó la sala). */
+function fijos(tokens: string | undefined) {
+  return (tokens ?? "").split(",").flatMap((par) => {
+    const corte = par.indexOf(":");
+    return corte < 1 ? [] : [{ usuario: par.slice(0, corte).trim(), token: par.slice(corte + 1).trim() }];
+  });
+}
+
+async function identificar(peticion: Request, env: Env, sala: DurableObjectStub<Sala>): Promise<string | null> {
   const token = peticion.headers.get("authorization")?.replace(/^Bearer /, "");
   if (!token) return null;
   const recibido = await resumen(token);
-  for (const par of (tokens ?? "").split(",")) {
-    const corte = par.indexOf(":");
-    if (corte < 1) continue;
-    const esperado = await resumen(par.slice(corte + 1).trim());
-    if (crypto.subtle.timingSafeEqual(recibido, esperado)) return par.slice(0, corte).trim();
+  for (const p of fijos(env.TOKENS)) {
+    if (crypto.subtle.timingSafeEqual(recibido, await resumen(p.token))) return p.usuario;
   }
-  return null;
+  return sala.miembro(hex(recibido));
 }
 
 export default {
   async fetch(peticion, env): Promise<Response> {
     const accion = new URL(peticion.url).pathname.match(/^\/v1\/([a-z]+)$/)?.[1];
     if (peticion.method !== "POST" || !accion) return new Response("no encontrado", { status: 404 });
-
-    const usuario = await identificar(peticion, env.TOKENS);
-    if (!usuario) return Response.json({ error: "token no válido" }, { status: 401 });
 
     const crudo = await peticion.text();
     if (crudo.length > MAX_CUERPO) return Response.json({ error: "petición muy grande" }, { status: 413 });
@@ -229,6 +276,30 @@ export default {
     }
 
     const sala = env.SALA.get(env.SALA.idFromName("sala"));
+
+    // Única acción sin token: entrar con un código de invitación.
+    if (accion === "unirse") {
+      const nombre = String(cuerpo.nombre ?? "").normalize("NFD").toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 30) || "compa";
+      const token = azar(32);
+      const usuario = await sala.canjear(
+        await huella(String(cuerpo.codigo ?? "")),
+        nombre,
+        await huella(token),
+        fijos(env.TOKENS).map((p) => p.usuario),
+      );
+      if (!usuario) return Response.json({ error: "el código no sirve o ya venció; pide otro" }, { status: 403 });
+      return Response.json({ usuario, token });
+    }
+
+    const usuario = await identificar(peticion, env, sala);
+    if (!usuario) return Response.json({ error: "token no válido" }, { status: 401 });
+
+    if (accion === "invitar") {
+      const codigo = azar(8);
+      await sala.invitar(await huella(codigo));
+      return Response.json({ codigo });
+    }
+
     const { status, json } = await sala.pedir(usuario, accion, cuerpo);
     return Response.json(json, { status });
   },

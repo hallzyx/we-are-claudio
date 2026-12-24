@@ -18,6 +18,7 @@ const AYUDA = `configurar.mjs crear <tu-nombre> <nombre-de-tu-compa>   (necesita
 configurar.mjs unirse <archivo-de-invitación>             (no necesita Cloudflare)`;
 
 async function preguntar(texto) {
+  if (!process.stdin.isTTY) return "";
   const rl = createInterface({ input: process.stdin, output: process.stdout });
   const respuesta = await rl.question(texto);
   rl.close();
@@ -54,6 +55,9 @@ async function elegirCuenta() {
   const cuentas = cuentasDe(salida);
   if (cuentas.length < 2) return;
   console.log(cuentas.map((c, i) => `  ${i + 1}. ${c.nombre}`).join("\n"));
+  if (!process.stdin.isTTY) {
+    throw new Error(`hay varias cuentas; repite con CLOUDFLARE_ACCOUNT_ID:\n${cuentas.map((c) => `  ${c.id}  ${c.nombre}`).join("\n")}`);
+  }
   const elegida = cuentas[Number(await preguntar("¿En qué cuenta creo la sala? (número): ")) - 1];
   if (!elegida) throw new Error("opción no válida");
   process.env.CLOUDFLARE_ACCOUNT_ID = elegida.id;
