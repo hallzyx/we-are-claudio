@@ -41,6 +41,9 @@ test("editar reserva en silencio y bloquea al otro", () => {
   const { hookSpecificOutput } = JSON.parse(editar("luis", raiz, "src/AUTH.ts").out);
   assert.equal(hookSpecificOutput.permissionDecision, "deny");
   assert.match(hookSpecificOutput.permissionDecisionReason, /ana tiene reservado src\/auth\.ts/);
+  const vecino = JSON.parse(editar("luis", raiz, "src/otro.ts").out).hookSpecificOutput;
+  assert.match(vecino.additionalContext, /Misma zona/);
+  assert.equal(vecino.permissionDecision, undefined);
   assert.equal(editar("luis", raiz, "src/otro.ts").out, "");
 });
 
@@ -71,7 +74,7 @@ test("mensajes: se avisan una vez leídos no vuelven, y el emisor no los ve", ()
   assert.match(correr("ana", raiz, ["enviar", "¿tocas", "el login?"]).out, /Enviado/);
   assert.equal(correr("ana", raiz, ["hook", "prompt"], inicio).out, "");
   assert.match(correr("luis", raiz, ["hook", "prompt"], inicio).out, /1 mensaje/);
-  assert.match(correr("luis", raiz, ["leer"]).out, /ana: ¿tocas el login\?/);
+  assert.match(correr("luis", raiz, ["leer"]).out, /ana[^:]*: ¿tocas el login\?/);
   assert.equal(correr("luis", raiz, ["leer"]).out, "Sin mensajes nuevos.");
 });
 
@@ -93,9 +96,48 @@ test("notas: el otro las lee y puede buscar", () => {
   const raiz = repo();
   const marca = `zz${Date.now()}`;
   assert.match(correr("ana", raiz, ["anotar", `El login usa ${marca}`]).out, /guardada/);
-  assert.match(correr("luis", raiz, ["notas", marca.toUpperCase()]).out, new RegExp(`ana: El login usa ${marca}`));
+  assert.match(correr("luis", raiz, ["notas", marca.toUpperCase()]).out, new RegExp(`ana[^:]*: El login usa ${marca}`));
   assert.equal(correr("luis", raiz, ["notas", "inexistente-xyz"]).out, "No hay notas sobre eso.");
   assert.match(correr("ana", raiz, ["anotar", "x".repeat(501)]).err, /supera 500/);
+});
+
+function repoGit(dueno, nombre) {
+  const raiz = mkdtempSync(join(tmpdir(), "claudio-git-"));
+  for (const args of [["init", "-q"], ["remote", "add", "origin", `https://github.com/${dueno}/${nombre}.git`]]) {
+    spawnSync("git", args, { cwd: raiz });
+  }
+  return raiz;
+}
+
+test("repos de la organización: anuncian, avisan si coinciden y dirigen los mensajes", () => {
+  const org = `org${Date.now()}`;
+  process.env.CLAUDIO_ORGS = org;
+  const [ana, luis, landing, personal] = [repoGit(org, "app"), repoGit(org, "app"), repoGit(org, "landing"), repoGit("otro", "cosa")];
+  const inicio = (quien, raiz) => correr(quien, raiz, ["hook", "inicio"], { cwd: raiz }).out;
+  try {
+    assert.match(inicio("ana", ana), new RegExp(`compartido \\(${org}/app\\).*claudio escuchar`));
+    assert.equal(inicio("ana", personal), "");
+    assert.equal(editar("ana", personal, "a.ts").out, "");
+
+    assert.equal(editar("ana", ana, "src/auth/login.ts").out, "");
+    const cerca = JSON.parse(editar("luis", luis, "src/auth/token.ts").out).hookSpecificOutput;
+    assert.match(cerca.additionalContext, /Misma zona \(src\/auth\): ana/);
+    assert.equal(cerca.permissionDecision, undefined);
+    assert.equal(editar("luis", luis, "src/auth/otro.ts").out, "");
+    assert.match(editar("luis", luis, "src/auth/login.ts").out, /deny/);
+    assert.match(inicio("luis", luis), new RegExp(`ana está en ${org}/app.*src/auth`));
+
+    // Con luis en el mismo repo, la pregunta va a ese repo y no a la sesión de la landing.
+    for (const q of ["ana", "luis"]) while (correr(q, personal, ["leer"]).out !== "Sin mensajes nuevos.");
+    const marca = `pregunta-${org}`;
+    assert.match(correr("ana", ana, ["enviar", marca]).out, /Enviado/);
+    const pendiente = (raiz) => correr("luis", raiz, ["hook", "prompt"], { cwd: raiz }).out;
+    assert.equal(pendiente(landing), "");
+    assert.match(pendiente(luis), /1 mensaje/);
+    assert.match(correr("luis", luis, ["leer"]).out, new RegExp(`ana \\[${org}/app\\]: ${marca}`));
+  } finally {
+    delete process.env.CLAUDIO_ORGS;
+  }
 });
 
 function enCasa(casa, args, extra = {}) {

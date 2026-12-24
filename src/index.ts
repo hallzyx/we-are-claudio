@@ -14,7 +14,10 @@ const TTL_INVITACION = HORA / 2;
 const TTL_NOTA = 30 * 24 * HORA;
 
 type Reserva = { ruta: string; usuario: string; tarea: string; expira: number };
-type Mensaje = { id: number; de: string; texto: string; re: number | null; creado: number };
+type Mensaje = { id: number; de: string; texto: string; re: number | null; creado: number; origen: string | null };
+/** Desde dónde habla una sesión. Solo llega en proyectos compartidos. */
+type Aqui = { repo: string; rama: string; zona: string; tarea: string };
+type Sesion = { usuario: string; repo: string; rama: string; zonas: string; tarea: string; ultimo: number };
 type Cuerpo = Record<string, unknown>;
 
 class Invalido extends Error {}
@@ -36,6 +39,13 @@ function ruta(valor: unknown): string {
     throw new Invalido(`ruta no válida: ${limpia}`);
   }
   return limpia;
+}
+
+function leerAqui(valor: unknown): Aqui | null {
+  const a = valor as Record<string, unknown> | null | undefined;
+  if (!a || typeof a.repo !== "string" || !a.repo) return null;
+  const corto = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+  return { repo: corto(a.repo, 100), rama: corto(a.rama, 100), zona: corto(a.zona, 100), tarea: corto(a.tarea, 150) };
 }
 
 /** Una carpeta reservada cubre todo lo que tiene dentro. Ignora mayúsculas. */
@@ -60,10 +70,12 @@ export class Sala extends DurableObject<Env> {
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         repo TEXT, de TEXT, texto TEXT, re INTEGER, creado INTEGER
       );
-      CREATE TABLE IF NOT EXISTS cursores (
-        repo TEXT, usuario TEXT, ultimo INTEGER,
-        PRIMARY KEY (repo, usuario)
+      CREATE TABLE IF NOT EXISTS leidos (usuario TEXT, id INTEGER, PRIMARY KEY (usuario, id));
+      CREATE TABLE IF NOT EXISTS presencia (
+        usuario TEXT, repo TEXT, rama TEXT, zonas TEXT, tarea TEXT, ultimo INTEGER,
+        PRIMARY KEY (usuario, repo)
       );
+      CREATE TABLE IF NOT EXISTS avisos (usuario TEXT, clave TEXT, expira INTEGER, PRIMARY KEY (usuario, clave));
       CREATE TABLE IF NOT EXISTS miembros (hash TEXT PRIMARY KEY, usuario TEXT UNIQUE);
       CREATE TABLE IF NOT EXISTS invitaciones (hash TEXT PRIMARY KEY, expira INTEGER);
       CREATE TABLE IF NOT EXISTS notas (
@@ -72,12 +84,27 @@ export class Sala extends DurableObject<Env> {
       );
       CREATE TABLE IF NOT EXISTS vistos (usuario TEXT PRIMARY KEY, ultimo INTEGER);
     `);
+    // Columnas añadidas después de la primera versión.
+    this.columna("mensajes", "origen");
+    this.columna("mensajes", "para");
+    this.columna("notas", "origen");
+  }
+
+  private columna(tabla: string, nombre: string) {
+    try {
+      this.sql.exec(`ALTER TABLE ${tabla} ADD COLUMN ${nombre} TEXT`);
+    } catch (e) {
+      if (!String(e).includes("duplicate column")) throw e;
+    }
   }
 
   private limpiar(ahora: number) {
     this.sql.exec("DELETE FROM reservas WHERE expira < ?", ahora);
     this.sql.exec("DELETE FROM mensajes WHERE creado < ?", ahora - TTL_MENSAJE);
     this.sql.exec("DELETE FROM notas WHERE creado < ?", ahora - TTL_NOTA);
+    this.sql.exec("DELETE FROM leidos WHERE id NOT IN (SELECT id FROM mensajes)");
+    this.sql.exec("DELETE FROM presencia WHERE ultimo < ?", ahora - TTL_RESERVA);
+    this.sql.exec("DELETE FROM avisos WHERE expira < ?", ahora);
   }
 
   private reservas(repo: string): Reserva[] {
@@ -94,16 +121,56 @@ export class Sala extends DurableObject<Env> {
     );
   }
 
-  private pendientes(repo: string, usuario: string): Mensaje[] {
+  /**
+   * Sin leer. Un mensaje dirigido a un repo solo lo recibe la sesión de ese repo,
+   * salvo que se pidan todos.
+   */
+  private pendientes(canal: string, usuario: string, repo: string | null, todos = false): Mensaje[] {
     return this.sql
       .exec<Mensaje>(
-        `SELECT id, de, texto, re, creado FROM mensajes
+        `SELECT id, de, texto, re, creado, origen FROM mensajes
          WHERE repo = ?1 AND de != ?2
-           AND id > COALESCE((SELECT ultimo FROM cursores WHERE repo = ?1 AND usuario = ?2), 0)
+           AND id NOT IN (SELECT id FROM leidos WHERE usuario = ?2)
+           AND (?4 = 1 OR para IS NULL OR para = ?3)
          ORDER BY id LIMIT 10`,
-        repo, usuario,
+        canal, usuario, repo, todos ? 1 : 0,
       )
       .toArray();
+  }
+
+  private sesiones(usuario: string): Sesion[] {
+    return this.sql.exec<Sesion>("SELECT * FROM presencia WHERE usuario != ?", usuario).toArray();
+  }
+
+  /** Recuerda dónde está esta sesión. Escribe solo si algo cambió o pasaron 30 s. */
+  private ubicar(usuario: string, aqui: Aqui, ahora: number) {
+    const [antes] = this.sql
+      .exec<Sesion>("SELECT * FROM presencia WHERE usuario = ? AND repo = ?", usuario, aqui.repo)
+      .toArray();
+    const zonas = [aqui.zona, ...(antes?.zonas.split(",") ?? [])].filter((z, i, t) => z && t.indexOf(z) === i)
+      .slice(0, 5)
+      .join(",");
+    const tarea = aqui.tarea || antes?.tarea || "";
+    if (antes && antes.rama === aqui.rama && antes.zonas === zonas && antes.tarea === tarea && ahora - antes.ultimo < 30000) {
+      return;
+    }
+    this.sql.exec(
+      `INSERT OR REPLACE INTO presencia (usuario, repo, rama, zonas, tarea, ultimo) VALUES (?, ?, ?, ?, ?, ?)`,
+      usuario, aqui.repo, aqui.rama, zonas, tarea, ahora,
+    );
+  }
+
+  /** Personas en la misma zona de las que todavía no se avisó. */
+  private cerca(usuario: string, aqui: Aqui, ahora: number): Sesion[] {
+    if (!aqui.zona || aqui.zona === ".") return [];
+    return this.sesiones(usuario)
+      .filter((s) => s.repo === aqui.repo && s.zonas.split(",").includes(aqui.zona))
+      .filter((s) => {
+        const clave = [s.usuario, aqui.repo, aqui.zona].join("|");
+        return this.sql
+          .exec("INSERT OR IGNORE INTO avisos (usuario, clave, expira) VALUES (?, ?, ?) RETURNING clave", usuario, clave, ahora + TTL_RESERVA)
+          .toArray().length > 0;
+      });
   }
 
   miembro(hash: string): string | null {
@@ -143,6 +210,8 @@ export class Sala extends DurableObject<Env> {
     const repo = texto(cuerpo.repo, "repo", 100);
     this.limpiar(ahora);
     this.presente(usuario, ahora);
+    const aqui = leerAqui(cuerpo.aqui);
+    if (aqui) this.ubicar(usuario, aqui, ahora);
 
     const ajenas = () => this.reservas(repo).filter((r) => r.usuario !== usuario);
 
@@ -161,7 +230,7 @@ export class Sala extends DurableObject<Env> {
           tarea: propia?.tarea ?? "editando",
           expira: ahora + TTL_RESERVA,
         });
-        return { choque: null };
+        return { choque: null, cerca: aqui ? this.cerca(usuario, aqui, ahora) : [] };
       }
       case "reservar": {
         const tarea = texto(cuerpo.tarea, "tarea", 200);
@@ -194,50 +263,59 @@ export class Sala extends DurableObject<Env> {
       case "enviar": {
         const contenido = texto(cuerpo.texto, "texto", 1000);
         const re = Number.isInteger(cuerpo.re) ? (cuerpo.re as number) : null;
+        // Una respuesta vuelve al repo desde el que preguntaron; una pregunta va
+        // al repo indicado o, si alguien más está en el mismo, a ese.
+        let para = typeof cuerpo.para === "string" && cuerpo.para ? cuerpo.para.slice(0, 100) : null;
+        if (re !== null) {
+          const [original] = this.sql.exec<{ origen: string | null }>("SELECT origen FROM mensajes WHERE id = ?", re).toArray();
+          para = original?.origen ?? null;
+        } else if (!para && aqui && this.sesiones(usuario).some((s) => s.repo === aqui.repo)) {
+          para = aqui.repo;
+        }
         const { id } = this.sql
           .exec<{ id: number }>(
-            "INSERT INTO mensajes (repo, de, texto, re, creado) VALUES (?, ?, ?, ?, ?) RETURNING id",
-            repo, usuario, contenido, re, ahora,
+            "INSERT INTO mensajes (repo, de, texto, re, creado, origen, para) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id",
+            repo, usuario, contenido, re, ahora, aqui?.repo ?? null, para,
           )
           .one();
-        return { id };
+        return { id, para };
       }
       case "leer": {
-        const mensajes = this.pendientes(repo, usuario);
-        const ultimo = mensajes.at(-1)?.id;
-        if (ultimo !== undefined) {
-          this.sql.exec(
-            `INSERT INTO cursores (repo, usuario, ultimo) VALUES (?, ?, ?)
-             ON CONFLICT (repo, usuario) DO UPDATE SET ultimo = excluded.ultimo`,
-            repo, usuario, ultimo,
-          );
+        const mensajes = this.pendientes(repo, usuario, aqui?.repo ?? null, cuerpo.todos === true);
+        for (const m of mensajes) {
+          this.sql.exec("INSERT OR IGNORE INTO leidos (usuario, id) VALUES (?, ?)", usuario, m.id);
         }
         return { mensajes };
       }
       case "anotar": {
         const contenido = texto(cuerpo.texto, "texto", 500);
-        this.sql.exec("INSERT INTO notas (repo, de, texto, creado) VALUES (?, ?, ?, ?)", repo, usuario, contenido, ahora);
+        this.sql.exec(
+          "INSERT INTO notas (repo, de, texto, creado, origen) VALUES (?, ?, ?, ?, ?)",
+          repo, usuario, contenido, ahora, aqui?.repo ?? null,
+        );
         return { ok: true };
       }
       // Las más recientes; con palabras, solo las que contengan alguna.
       case "notas": {
         const palabras = String(cuerpo.buscar ?? "").toLowerCase().split(/\s+/).filter((p) => p.length > 2);
         const notas = this.sql
-          .exec<{ de: string; texto: string; creado: number }>(
-            "SELECT de, texto, creado FROM notas WHERE repo = ? ORDER BY id DESC LIMIT 200", repo,
+          .exec<{ de: string; texto: string; creado: number; origen: string | null }>(
+            "SELECT de, texto, creado, origen FROM notas WHERE repo = ? ORDER BY id DESC LIMIT 200", repo,
           )
           .toArray()
-          .filter((n) => !palabras.length || palabras.some((p) => n.texto.toLowerCase().includes(p)));
+          .filter((n) => !palabras.length || palabras.some((p) => `${n.origen ?? ""} ${n.texto}`.toLowerCase().includes(p)));
         return { notas: notas.slice(0, 5) };
       }
       case "estado":
         return {
           yo: usuario,
           reservas: this.reservas(repo),
-          sinLeer: this.pendientes(repo, usuario).length,
+          sinLeer: this.pendientes(repo, usuario, aqui?.repo ?? null).length,
+          enTotal: this.pendientes(repo, usuario, null, true).length,
           gente: this.sql
             .exec<{ usuario: string; ultimo: number }>("SELECT usuario, ultimo FROM vistos WHERE usuario != ?", usuario)
             .toArray(),
+          sesiones: this.sesiones(usuario),
         };
       default:
         throw new Invalido(`acción desconocida: ${accion}`);

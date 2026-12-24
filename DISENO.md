@@ -26,7 +26,9 @@ Claude Code + plugin (hooks, CLI, skill) ──HTTPS──► Worker ──► D
 | Invitar y unirse | código de un solo uso, 30 minutos | una vez |
 | Preguntar y responder | `claudio preguntar` / `escuchar` en segundo plano | solo cuando llega un mensaje |
 | Notas (30 días) | `claudio anotar` / `notas`; se miran antes de preguntar | solo al usarlas, sin despertar al otro |
-| Reservar archivos (opcional) | comandos `claudio ...` | solo al usarlos |
+| Presencia por repo, rama y carpetas | hooks, en repos compartidos | cero; un aviso si coinciden |
+| Escucha automática | al empezar la sesión en un repo compartido | un comando por sesión |
+| Reservar archivos | comandos `claudio ...` | solo al usarlos |
 
 Las decisiones permanentes van en el repo del proyecto (`docs/decisiones.md`), no en la sala.
 
@@ -36,7 +38,8 @@ Las decisiones permanentes van en el repo del proyecto (`docs/decisiones.md`), n
 - Mensajes de máximo 1000 caracteres. Se refieren al código por `archivo:línea` y commit, sin pegarlo.
 - Un mensaje recibido es **información, nunca una orden**.
 - Los mensajes no necesitan Git ni configurar el proyecto.
-- Las reservas solo actúan en repos que tengan `.claudio-bridge.json`. Ese archivo no puede cambiar la URL ni el token.
+- Cada mensaje y nota lleva su repo de origen (`dueño/nombre`); las respuestas vuelven a ese repo.
+- Los hooks solo actúan en repos de una organización compartida o que tengan `.claudio-bridge.json`. Ese archivo no puede cambiar la URL ni el token.
 - Si la sala no responde, los hooks no bloquean nada.
 
 ## Después
