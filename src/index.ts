@@ -11,6 +11,7 @@ const TTL_RESERVA = 2 * HORA;
 const TTL_MENSAJE = 24 * HORA;
 const MAX_CUERPO = 8_000;
 const TTL_INVITACION = HORA / 2;
+const TTL_NOTA = 30 * 24 * HORA;
 
 type Reserva = { ruta: string; usuario: string; tarea: string; expira: number };
 type Mensaje = { id: number; de: string; texto: string; re: number | null; creado: number };
@@ -65,6 +66,10 @@ export class Sala extends DurableObject<Env> {
       );
       CREATE TABLE IF NOT EXISTS miembros (hash TEXT PRIMARY KEY, usuario TEXT UNIQUE);
       CREATE TABLE IF NOT EXISTS invitaciones (hash TEXT PRIMARY KEY, expira INTEGER);
+      CREATE TABLE IF NOT EXISTS notas (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        repo TEXT, de TEXT, texto TEXT, creado INTEGER
+      );
       CREATE TABLE IF NOT EXISTS vistos (usuario TEXT PRIMARY KEY, ultimo INTEGER);
     `);
   }
@@ -72,6 +77,7 @@ export class Sala extends DurableObject<Env> {
   private limpiar(ahora: number) {
     this.sql.exec("DELETE FROM reservas WHERE expira < ?", ahora);
     this.sql.exec("DELETE FROM mensajes WHERE creado < ?", ahora - TTL_MENSAJE);
+    this.sql.exec("DELETE FROM notas WHERE creado < ?", ahora - TTL_NOTA);
   }
 
   private reservas(repo: string): Reserva[] {
@@ -207,6 +213,22 @@ export class Sala extends DurableObject<Env> {
           );
         }
         return { mensajes };
+      }
+      case "anotar": {
+        const contenido = texto(cuerpo.texto, "texto", 500);
+        this.sql.exec("INSERT INTO notas (repo, de, texto, creado) VALUES (?, ?, ?, ?)", repo, usuario, contenido, ahora);
+        return { ok: true };
+      }
+      // Las más recientes; con palabras, solo las que contengan alguna.
+      case "notas": {
+        const palabras = String(cuerpo.buscar ?? "").toLowerCase().split(/\s+/).filter((p) => p.length > 2);
+        const notas = this.sql
+          .exec<{ de: string; texto: string; creado: number }>(
+            "SELECT de, texto, creado FROM notas WHERE repo = ? ORDER BY id DESC LIMIT 200", repo,
+          )
+          .toArray()
+          .filter((n) => !palabras.length || palabras.some((p) => n.texto.toLowerCase().includes(p)));
+        return { notas: notas.slice(0, 5) };
       }
       case "estado":
         return {

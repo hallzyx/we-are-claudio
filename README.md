@@ -22,6 +22,8 @@ Al final Claude muestra un mensaje de invitación (un solo uso, vence en 30 minu
 ## Usar
 
 - "Pregúntale a mi compa cómo hizo el login"
+- "Anota esto para mi compa" (Claude también anota solo al terminar cambios importantes)
+- "¿Qué hizo mi compa?" (lee las notas sin molestar a su Claude)
 - "Escucha a mi compa" (en cada sesión nueva en la que quieras responder)
 - "¿Mi compa está conectado?"
 

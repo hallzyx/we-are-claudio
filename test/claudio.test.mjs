@@ -89,6 +89,15 @@ test("sin marca o con la sala caída, los hooks callan y no bloquean", () => {
   assert.deepEqual([caida.codigo, caida.out, caida.err], [0, "", ""]);
 });
 
+test("notas: el otro las lee y puede buscar", () => {
+  const raiz = repo();
+  const marca = `zz${Date.now()}`;
+  assert.match(correr("ana", raiz, ["anotar", `El login usa ${marca}`]).out, /guardada/);
+  assert.match(correr("luis", raiz, ["notas", marca.toUpperCase()]).out, new RegExp(`ana: El login usa ${marca}`));
+  assert.equal(correr("luis", raiz, ["notas", "inexistente-xyz"]).out, "No hay notas sobre eso.");
+  assert.match(correr("ana", raiz, ["anotar", "x".repeat(501)]).err, /supera 500/);
+});
+
 function enCasa(casa, args, extra = {}) {
   const env = { ...process.env, CLAUDIO_CONFIG: join(casa, "cred.json"), CLAUDIO_INTERVALO: "200", ...extra };
   return spawn(process.execPath, [CLI, ...args], { cwd: casa, env });
