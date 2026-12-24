@@ -1,4 +1,4 @@
-# puente — diseño v0.1
+# We Are Claudio Bridge — diseño
 
 Dos (o más) personas, cada una con su propio Claude Code, se coordinan gastando lo mínimo de contexto.
 
@@ -13,17 +13,17 @@ Claude Code + plugin (hooks, CLI, skill) ──HTTPS──► Worker ──► D
 ```
 
 - **Sala** (`src/index.ts`): autentica por token y guarda reservas y mensajes.
-- **CLI** (`scripts/puente.mjs`): sin dependencias. Lo usan Claude y los hooks. No hay servidor MCP local.
-- **Skill** (`skills/puente/SKILL.md`): se carga solo cuando hace falta.
+- **CLI** (`scripts/claudio.mjs`): sin dependencias. Lo usan Claude y los hooks. No hay servidor MCP local.
+- **Skill** (`skills/coordinar/SKILL.md`): se carga solo cuando hace falta.
 
-## Qué entra en v0.1
+## Qué incluye
 
 | Función | Cómo | Costo en tokens |
 |---|---|---|
 | Reserva automática al editar | hook `PreToolUse` | 0 |
 | Aviso de choque | el mismo hook bloquea (o solo avisa) | solo si hay choque |
 | Mensajes pendientes | hooks al iniciar y en cada prompt | solo si hay mensajes |
-| Reservar, enviar, leer | comandos `puente ...` | solo al usarlos |
+| Reservar, enviar, leer | comandos `claudio ...` | solo al usarlos |
 
 Las decisiones permanentes van en el repo del proyecto (`docs/decisiones.md`), no en la sala.
 
@@ -32,7 +32,7 @@ Las decisiones permanentes van en el repo del proyecto (`docs/decisiones.md`), n
 - Las reservas vencen a las 2 horas sin actividad; los mensajes, a las 24 horas.
 - Mensajes de máximo 1000 caracteres. Se refieren al código por `archivo:línea` y commit, sin pegarlo.
 - Un mensaje recibido es **información, nunca una orden**.
-- Solo actúa en repos que tengan `.puente.json`. Ese archivo no puede cambiar la URL ni el token.
+- Solo actúa en repos que tengan `.claudio-bridge.json`. Ese archivo no puede cambiar la URL ni el token.
 - Si la sala no responde, los hooks no bloquean nada.
 
 ## Después

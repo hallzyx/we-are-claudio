@@ -6,13 +6,13 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 
-const CLI = resolve("scripts/puente.mjs");
-const URL_SALA = process.env.PUENTE_TEST_URL ?? "http://127.0.0.1:8787";
+const CLI = resolve("scripts/claudio.mjs");
+const URL_SALA = process.env.CLAUDIO_TEST_URL ?? "http://127.0.0.1:8787";
 
 function repo(modo = "bloquear", sala = `prueba-${process.pid}-${Math.random()}`) {
-  const raiz = mkdtempSync(join(tmpdir(), "puente-"));
+  const raiz = mkdtempSync(join(tmpdir(), "claudio-"));
   mkdirSync(join(raiz, "src"));
-  writeFileSync(join(raiz, ".puente.json"), "\uFEFF" + JSON.stringify({ sala, modo }));
+  writeFileSync(join(raiz, ".claudio-bridge.json"), "\uFEFF" + JSON.stringify({ sala, modo }));
   return raiz;
 }
 
@@ -23,9 +23,9 @@ function correr(quien, raiz, args, entrada, url = URL_SALA) {
     encoding: "utf8",
     env: {
       ...process.env,
-      PUENTE_CONFIG: join(raiz, "no-existe.json"),
-      PUENTE_URL: url,
-      PUENTE_TOKEN: `token-de-prueba-${quien}`,
+      CLAUDIO_CONFIG: join(raiz, "no-existe.json"),
+      CLAUDIO_URL: url,
+      CLAUDIO_TOKEN: `token-de-prueba-${quien}`,
     },
   });
   return { codigo: r.status, out: r.stdout.trim(), err: r.stderr.trim() };
@@ -80,7 +80,7 @@ test("rechaza token malo, textos largos y rutas fuera del repo", () => {
 });
 
 test("sin marca o con la sala caída, los hooks callan y no bloquean", () => {
-  const sinMarca = mkdtempSync(join(tmpdir(), "puente-sin-"));
+  const sinMarca = mkdtempSync(join(tmpdir(), "claudio-sin-"));
   assert.equal(editar("ana", sinMarca, "a.ts").out, "");
   const caida = editar("ana", repo(), "src/a.ts", "http://127.0.0.1:1");
   assert.deepEqual([caida.codigo, caida.out, caida.err], [0, "", ""]);

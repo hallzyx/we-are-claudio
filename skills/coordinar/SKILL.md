@@ -1,15 +1,15 @@
 ---
-name: puente
-description: Coordinarse con el Claude de un compañero (reservar archivos, preguntarle algo, leer sus mensajes). Úsalo en repos con .puente.json cuando haya un choque, mensajes sin leer o el usuario quiera saber en qué anda el otro.
+name: coordinar
+description: Coordinarse con el Claude de un compañero (reservar archivos, preguntarle algo, leer sus mensajes). Úsalo en repos con .claudio-bridge.json cuando haya un choque, mensajes sin leer o el usuario quiera saber en qué anda el otro.
 ---
 
 Comandos (herramienta Bash):
 
-- `puente estado`
-- `puente reservar "<tarea>" <ruta...>` antes de un cambio grande; al editar ya se reserva solo
-- `puente liberar [ruta...]` al terminar y haber subido el cambio
-- `puente enviar "<texto>" [--re <id>]`
-- `puente leer`
+- `claudio estado`
+- `claudio reservar "<tarea>" <ruta...>` antes de un cambio grande; al editar ya se reserva solo
+- `claudio liberar [ruta...]` al terminar y haber subido el cambio
+- `claudio enviar "<texto>" [--re <id>]`
+- `claudio leer`
 
 Antes de preguntar, mira `docs/decisiones.md` y el historial de Git: quizá la respuesta ya esté.
 

@@ -1,17 +1,17 @@
 #!/usr/bin/env node
-// CLI y hooks de puente. Sin dependencias.
+// CLI y hooks de We Are Claudio Bridge. Sin dependencias.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, relative, resolve, isAbsolute } from "node:path";
 
-const MARCA = ".puente.json";
+const MARCA = ".claudio-bridge.json";
 
-const AYUDA = `puente estado
-puente reservar "<tarea>" <ruta...>
-puente liberar [ruta...]
-puente enviar "<texto>" [--re <id>]
-puente leer
-puente iniciar [sala]`;
+const AYUDA = `claudio estado
+claudio reservar "<tarea>" <ruta...>
+claudio liberar [ruta...]
+claudio enviar "<texto>" [--re <id>]
+claudio leer
+claudio iniciar [sala]`;
 
 function leerJson(archivo) {
   // PowerShell 5 guarda UTF-8 con BOM.
@@ -20,15 +20,11 @@ function leerJson(archivo) {
 
 /** URL y token salen del usuario, nunca del repo. */
 function credenciales() {
-  const archivo = process.env.PUENTE_CONFIG ?? join(homedir(), ".puente.json");
-  const guardado = existsSync(archivo) && !esMarca(archivo) ? leerJson(archivo) : {};
-  const url = process.env.PUENTE_URL ?? guardado.url;
-  const token = process.env.PUENTE_TOKEN ?? guardado.token;
+  const archivo = process.env.CLAUDIO_CONFIG ?? join(homedir(), ".claudio-bridge-credenciales.json");
+  const guardado = existsSync(archivo) ? leerJson(archivo) : {};
+  const url = process.env.CLAUDIO_URL ?? guardado.url;
+  const token = process.env.CLAUDIO_TOKEN ?? guardado.token;
   return url && token ? { url: url.replace(/\/+$/, ""), token } : null;
-}
-
-function esMarca(archivo) {
-  return "sala" in leerJson(archivo);
 }
 
 /** Sube carpetas hasta hallar la marca del repo. */
@@ -65,7 +61,7 @@ async function llamar(cred, accion, cuerpo, espera = 10_000) {
 
 const minutos = (ms) => Math.max(0, Math.round(ms / 60_000));
 const linea = (r) => `${r.ruta} — ${r.usuario}: ${r.tarea} (vence en ${minutos(r.expira - Date.now())} min)`;
-const aviso = (n) => `[puente] ${n} mensaje(s) sin leer. Léelos con: puente leer`;
+const aviso = (n) => `[claudio] ${n} mensaje(s) sin leer. Léelos con: claudio leer`;
 
 /** Hooks: callan si no hay nada que decir y nunca bloquean por un fallo propio. */
 async function hook(tipo) {
@@ -84,8 +80,8 @@ async function hook(tipo) {
     const { choque } = await llamar(cred, "tocar", { repo: repo.sala, ruta }, 2500);
     if (!choque) return;
     const motivo =
-      `[puente] ${choque.usuario} tiene reservado ${choque.ruta} (${choque.tarea}). ` +
-      `Coordina antes de editar: puente enviar "<pregunta>".`;
+      `[claudio] ${choque.usuario} tiene reservado ${choque.ruta} (${choque.tarea}). ` +
+      `Coordina antes de editar: claudio enviar "<pregunta>".`;
     const salida =
       repo.modo === "avisar"
         ? { additionalContext: motivo }
@@ -99,7 +95,7 @@ async function hook(tipo) {
   const estado = await llamar(cred, "estado", { repo: repo.sala }, 2500);
   if (tipo === "inicio") {
     const ajenas = estado.reservas.filter((r) => r.usuario !== estado.yo);
-    if (ajenas.length) console.log(`[puente] Reservado por otros:\n${ajenas.slice(0, 10).map(linea).join("\n")}`);
+    if (ajenas.length) console.log(`[claudio] Reservado por otros:\n${ajenas.slice(0, 10).map(linea).join("\n")}`);
   }
   if (estado.sinLeer) console.log(aviso(estado.sinLeer));
 }
@@ -116,9 +112,9 @@ async function comando(nombre, args) {
   }
 
   const cred = credenciales();
-  if (!cred) throw new Error('falta configurar ~/.puente.json: {"url": "...", "token": "..."}');
+  if (!cred) throw new Error("falta configurar tus credenciales: usa el skill claudio-bridge:instalar");
   const repo = buscarRepo(process.cwd());
-  if (!repo) throw new Error(`este repo no tiene ${MARCA}. Créalo con: puente iniciar`);
+  if (!repo) throw new Error(`este repo no tiene ${MARCA}. Créalo con: claudio iniciar`);
   const base = { repo: repo.sala };
   const rutas = (lista) =>
     lista.map((r) => {
@@ -172,7 +168,7 @@ if (nombre === "hook") {
   await hook(args[0]).catch(() => {});
 } else {
   await comando(nombre, args).catch((e) => {
-    console.error(`puente: ${e.message}`);
+    console.error(`claudio: ${e.message}`);
     process.exitCode = 1;
   });
 }

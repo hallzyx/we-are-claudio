@@ -1,5 +1,6 @@
 {
-  "name": "puente",
-  "version": "0.1.0",
+  "name": "claudio-bridge",
+  "displayName": "We Are Claudio Bridge",
+  "version": "0.2.0",
   "description": "Coordina los Claude Code de dos compañeros gastando lo mínimo de contexto."
 }

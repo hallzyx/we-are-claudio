@@ -1,5 +1,5 @@
 {
-  "name": "puente",
-  "owner": { "name": "puente" },
-  "plugins": [{ "name": "puente", "source": "./", "description": "Coordinación ligera entre dos Claude Code." }]
+  "name": "we-are-claudio",
+  "owner": { "name": "we-are-claudio" },
+  "plugins": [{ "name": "claudio-bridge", "source": "./", "description": "We Are Claudio Bridge: coordinación ligera entre dos Claude Code." }]
 }

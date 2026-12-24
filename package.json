@@ -1,12 +1,12 @@
 {
-  "name": "puente",
-  "version": "0.1.0",
+  "name": "claudio-bridge",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "wrangler dev",
     "tipos": "tsc --noEmit",
-    "test": "node --test test/puente.test.mjs",
+    "test": "node --test test/claudio.test.mjs test/instalador.test.mjs",
     "desplegar": "wrangler deploy"
   },
   "devDependencies": {
