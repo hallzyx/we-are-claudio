@@ -1,0 +1,17 @@
+{
+  "name": "puente",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "tipos": "tsc --noEmit",
+    "test": "node --test test/puente.test.mjs",
+    "desplegar": "wrangler deploy"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261217.1",
+    "typescript": "^7.1.2",
+    "wrangler": "^4.172.1"
+  }
+}

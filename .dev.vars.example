@@ -1,0 +1,2 @@
+# Copia como .dev.vars para probar en local. Valores de prueba, no los uses en producción.
+TOKENS="ana:token-de-prueba-ana,luis:token-de-prueba-luis"

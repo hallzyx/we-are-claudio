@@ -1,0 +1,5 @@
+{
+  "name": "puente",
+  "owner": { "name": "puente" },
+  "plugins": [{ "name": "puente", "source": "./", "description": "Coordinación ligera entre dos Claude Code." }]
+}
